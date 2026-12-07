@@ -187,7 +187,16 @@ bool ts::TunerDevice::getSignalState(SignalState& state)
         state.signal_strength = SignalState::Value(strength, SignalState::Unit::MDB);
     }
 
-    // Other signal state parameters are not available on Windows.
+    // Signal quality is the percentage of data successfully extracted by the demodulator.
+    ::LONG quality = 0;
+    ok = _graph.searchProperty(quality, TunerGraph::psFIRST,
+                               &::IBDA_SignalStatistics::get_SignalQuality,
+                               KSPROPSETID_BdaSignalStats, KSPROPERTY_BDA_SIGNAL_QUALITY);
+    if (ok && quality >= 0 && quality <= 100) {
+        state.signal_quality = SignalState::Value(quality, SignalState::Unit::PERCENT);
+    }
+
+    // Other signal state parameters are not exposed by generic BDA signal statistics.
     return true;
 }
 
@@ -517,6 +526,10 @@ std::ostream& ts::TunerDevice::displayStatus(std::ostream& strm, const UString& 
     strm << margin << "Signal locked:    " << UString::YesNo(state.signal_locked) << std::endl;
     if (state.signal_strength.has_value()) {
         strm << margin << "Signal strength:  " << state.signal_strength.value() << std::endl;
+    }
+
+    if (state.signal_quality.has_value()) {
+        strm << margin << "Signal quality:   " << state.signal_quality.value() << std::endl;
     }
 
     // The DirectShow graph can be very verbose.

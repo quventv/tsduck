@@ -71,6 +71,11 @@ namespace ts {
         std::optional<Value> signal_strength {};
 
         //!
+        //! Signal quality, when the driver reports a percentage of successfully extracted data.
+        //!
+        std::optional<Value> signal_quality {};
+
+        //!
         //! Signal to noise ratio (SNR).
         //!
         std::optional<Value> signal_noise_ratio {};
