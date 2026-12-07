@@ -19,6 +19,7 @@ void ts::SignalState::clear()
 {
     signal_locked = false;
     signal_strength.reset();
+    signal_quality.reset();
     signal_noise_ratio.reset();
     bit_error_rate.reset();
     packet_error_rate.reset();
@@ -66,6 +67,9 @@ ts::UString ts::SignalState::toString() const
     if (signal_strength.has_value()) {
         str.format(u", strength: %s", signal_strength.value());
     }
+    if (signal_quality.has_value()) {
+        str.format(u", quality: %s", signal_quality.value());
+    }
     if (signal_noise_ratio.has_value()) {
         str.format(u", SNR: %s", signal_noise_ratio.value());
     }
@@ -89,6 +93,9 @@ std::ostream& ts::SignalState::display(std::ostream& out, const UString& margin,
     if (signal_strength.has_value()) {
         out << margin << "Signal strength: " << signal_strength.value() << std::endl;
     }
+    if (signal_quality.has_value()) {
+        out << margin << "Signal quality: " << signal_quality.value() << std::endl;
+    }
     if (signal_noise_ratio.has_value()) {
         out << margin << "Signal/noise ratio: " << signal_noise_ratio.value() << std::endl;
     }
@@ -111,6 +118,9 @@ void ts::SignalState::toJSON(json::Object& obj) const
     obj.add(u"signal-locked", json::Bool(signal_locked));
     if (signal_strength.has_value()) {
         obj.add(u"strength", signal_strength->toString());
+    }
+    if (signal_quality.has_value()) {
+        obj.add(u"quality", signal_quality->toString());
     }
     if (signal_noise_ratio.has_value()) {
         obj.add(u"snr", signal_noise_ratio->toString());
