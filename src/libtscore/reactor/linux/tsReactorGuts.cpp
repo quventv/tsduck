@@ -19,7 +19,11 @@
 #include <sys/eventfd.h>
 #include <sys/timerfd.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
 #include "tsAfterStandardHeaders.h"
+
+// P_PIDFD of the kernel, which glibc declares from 2.36 only.
+static constexpr idtype_t PIDFD_IDTYPE = static_cast<idtype_t>(3);
 
 
 //----------------------------------------------------------------------------
@@ -423,7 +427,7 @@ void ts::Reactor::Guts::processEventLoop()
                 // First, try to wait on the process without blocking. Will fail if not a child process of ours.
                 // Otherwise, solve the zombie issue if this is our child process.
                 ::siginfo_t info;
-                [[maybe_unused]] int res = ::waitid(P_PIDFD, evd.fd, &info, WEXITED | WNOHANG);
+                [[maybe_unused]] int res = ::waitid(PIDFD_IDTYPE, evd.fd, &info, WEXITED | WNOHANG);
                 // Then, check if the process exists. kill(2) with signal 0 is just a process check.
                 if (::kill(evd.pid, 0) < 0 && errno == ESRCH) {
                     // kill() fails with ESRCH error: the process does not exist, or no longer exists.
