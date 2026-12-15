@@ -247,6 +247,10 @@ bool ts::TunerDevice::open(const UString& device_name, bool info_only)
                 break;
             }
         }
+        // GetAllTuners returns every tuner open and a tuner does not close its descriptors when destroyed.
+        for (const auto& it : all_tuners) {
+            it->close(true);
+        }
         if (fields.empty()) {
             _duck.report().error(u"unknown tuner \"%s\"", device_name);
             return false;
