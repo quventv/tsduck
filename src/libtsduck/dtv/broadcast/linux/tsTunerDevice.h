@@ -90,6 +90,7 @@ namespace ts {
         int                 _rt_signal = -1;          // Receive timeout signal number
         ::timer_t           _rt_timer = nullptr;      // Receive timeout timer
         bool                _rt_timer_valid = false;  // Receive timeout timer was created
+        ::pid_t             _rt_timer_thread = 0;     // Thread the receive timeout timer signals
         bool                _voltage_on = false;      // Satellite tuner voltage was turned on
 
         // Clear tuner, return true on success, false on error
@@ -106,6 +107,12 @@ namespace ts {
 
         // Hard close of the tuner, report can be null.
         void hardClose(Report*);
+
+        // Create the receive timeout timer for the calling thread, replacing the one of another thread.
+        bool createReceiveTimer();
+
+        // Delete the receive timeout timer, if any. Return true on success.
+        bool deleteReceiveTimer();
 
         // Setup the dish for satellite tuners.
         bool dishControl(const ModulationArgs&, const LNB::Transposition&);

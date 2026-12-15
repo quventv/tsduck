@@ -20,6 +20,8 @@
 #include "tsTS.h"
 #include "tsMemory.h"
 #include "tsTunerDeviceInfo.h"
+#include <sys/syscall.h>
+#include <unistd.h>
 
 // We used to report "bit error rate", "signal/noise ratio", "signal strength",
 // "uncorrected blocks". But the corresponding ioctl commands (FE_READ_BER, FE_READ_SNR,
@@ -1612,6 +1614,64 @@ namespace {
     void empty_signal_handler(int)
     {
     }
+
+    // The thread which calls, as the kernel numbers it.
+    ::pid_t current_thread()
+    {
+        return ::pid_t(::syscall(SYS_gettid));
+    }
+}
+
+
+//-----------------------------------------------------------------------------
+// Create the receive timeout timer for the calling thread.
+// A timer which signals the process is served by any thread which does not block
+// the signal, so a read on the dvr is not always the one it interrupts and a read
+// with no data, as after a removal, never returns. The timer signals the thread
+// which receives instead.
+//-----------------------------------------------------------------------------
+
+bool ts::TunerDevice::createReceiveTimer()
+{
+    if (!deleteReceiveTimer()) {
+        return false;
+    }
+    const ::pid_t thread = current_thread();
+    ::sigevent sev;
+    TS_ZERO(sev);
+    sev.sigev_notify = SIGEV_THREAD_ID;
+    sev.sigev_signo = _rt_signal;
+#if defined(sigev_notify_thread_id)
+    sev.sigev_notify_thread_id = thread;
+#else
+    sev._sigev_un._tid = thread;
+#endif
+    if (::timer_create(CLOCK_REALTIME, &sev, &_rt_timer) < 0) {
+        _duck.report().error(u"error creating tuner receive timer: %s", SysErrorCodeMessage());
+        return false;
+    }
+    _rt_timer_valid = true;
+    _rt_timer_thread = thread;
+    return true;
+}
+
+
+//-----------------------------------------------------------------------------
+// Delete the receive timeout timer, if any.
+//-----------------------------------------------------------------------------
+
+bool ts::TunerDevice::deleteReceiveTimer()
+{
+    if (!_rt_timer_valid) {
+        return true;
+    }
+    _rt_timer_valid = false;
+    _rt_timer_thread = 0;
+    if (::timer_delete(_rt_timer) < 0) {
+        _duck.report().error(u"error deleting tuner receive timer: %s", SysErrorCodeMessage());
+        return false;
+    }
+    return true;
 }
 
 
@@ -1648,17 +1708,9 @@ bool ts::TunerDevice::setReceiveTimeout(cn::milliseconds timeout)
             }
         }
 
-        // Create a timer which triggers the signal
-        if (!_rt_timer_valid) {
-            ::sigevent sev;
-            TS_ZERO(sev);
-            sev.sigev_notify = SIGEV_SIGNAL;
-            sev.sigev_signo = _rt_signal;
-            if (::timer_create(CLOCK_REALTIME, &sev, &_rt_timer) < 0) {
-                _duck.report().error(u"error creating tuner receive timer: %s", SysErrorCodeMessage());
-                return false;
-            }
-            _rt_timer_valid = true;
+        // Create a timer which triggers the signal, on this thread until another one receives.
+        if (!_rt_timer_valid && !createReceiveTimer()) {
+            return false;
         }
 
         // Now ready to process receive timeout
@@ -1690,12 +1742,8 @@ bool ts::TunerDevice::setReceiveTimeout(cn::milliseconds timeout)
         }
 
         // Disarm and delete timer
-        if (_rt_timer_valid) {
-            _rt_timer_valid = false;
-            if (::timer_delete(_rt_timer) < 0) {
-                _duck.report().error(u"error deleting tuner receive timer: %s", SysErrorCodeMessage());
-                ok = false;
-            }
+        if (!deleteReceiveTimer()) {
+            ok = false;
         }
 
         return ok;
@@ -1729,7 +1777,10 @@ size_t ts::TunerDevice::receive(TSPacket* buffer, size_t max_packets, const Abor
     // Set deadline if receive timeout in effect
     Time time_limit;
     if (_receive_timeout > cn::milliseconds::zero()) {
-        assert(_rt_timer_valid);
+        // The timer signals the thread which receives, which is not always the one which set the timeout.
+        if ((!_rt_timer_valid || _rt_timer_thread != current_thread()) && !createReceiveTimer()) {
+            return 0;
+        }
         // Arm the receive timer.
         // Note that _receive_timeout is in milliseconds and ::itimerspec is in nanoseconds.
         ::itimerspec timeout;
